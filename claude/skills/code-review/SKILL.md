@@ -14,7 +14,7 @@ Review code changes thoroughly, focusing on real issues that affect code quality
 
 ## Review Areas
 
-Spawn **4 parallel agents** (single message, multiple Agent tool calls). Pass each agent the diff and the list of changed files so they can read the full source for context.
+Spawn **5 parallel agents** (single message, multiple Agent tool calls). Pass each agent the diff and the list of changed files so they can read the full source for context.
 
 ### Agent 1: Correctness & Logic
 
@@ -43,6 +43,12 @@ Spawn **4 parallel agents** (single message, multiple Agent tool calls). Pass ea
 - **Comments**: Are there comments where logic is non-obvious? Are there stale or misleading comments?
 - **Module docs**: Does the module have a `@moduledoc` explaining its purpose?
 
+### Agent 5: Approach & Simplicity
+
+- **Fit**: Step back from the lines. Is the problem worth solving, and is this the smallest design that solves it? Would less code, or something the codebase already has, do the job?
+- **Overbuilding**: Machinery for scale, concurrency or flexibility the system doesn't need, like locking for a race nobody hits, a behaviour with one implementation, or options nobody sets
+- **Cost to keep**: New processes, tables, config or abstractions the next maintainer has to understand
+
 Each agent must return findings with:
 
 - **File and line number** (e.g., `lib/foundation/core/projects.ex:142`)
@@ -60,10 +66,11 @@ Collect all findings. Discard anything purely cosmetic or nitpicky.
 - Minor formatting preferences already handled by `mix format`
 - Adding docs/specs to private functions
 - Stylistic preferences with no functional impact
-- Things that work correctly but could be written "differently"
+- Rewrites that come down to taste. Complexity the problem doesn't need isn't taste: report it.
 
 **DO report:**
 
+- A design bigger than its problem, even when every line of it works
 - Bugs, logic errors, data integrity issues
 - Missing error handling that could cause crashes
 - Incorrect or misleading docs/specs
