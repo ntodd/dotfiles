@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Merge the impeccable design-detector hooks into a Codex hooks.json.
-// ~/.codex/hooks.json is also written by other installers (moshi-hook, orca),
+// ~/.codex/hooks.json is also written by other installers (e.g. orca),
 // so it cannot be a symlink into this repo; this script merges instead and is
 // idempotent — entries whose command mentions impeccable are replaced in place.
 //
