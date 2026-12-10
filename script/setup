@@ -172,7 +172,7 @@ install_agents_config() {
 }
 
 install_codex_hooks() {
-  # ~/.codex/hooks.json is shared with other installers (moshi-hook, orca),
+  # ~/.codex/hooks.json is shared with other installers (e.g. orca),
   # so merge our entries into it instead of symlinking the whole file
   if command -v node >/dev/null 2>&1; then
     info '🚀 Merging Codex hooks...'
