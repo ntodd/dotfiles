@@ -470,31 +470,6 @@ function fencedCodeLines(code: string, file: string): string[] {
   return [`${fence}${codeLanguage(file)}`, code, fence];
 }
 
-interface MarkdownCodeTheme {
-  codeBlockBorder(text: string): string;
-  highlightCode?: (code: string, language?: string) => string[];
-}
-
-export function reviewMarkdownTheme<T extends MarkdownCodeTheme>(
-  base: T,
-  styleRail: (text: string) => string,
-): T {
-  const highlightCode = base.highlightCode;
-  return {
-    ...base,
-    codeBlockBorder: text => {
-      const language = text.replace(/^`{3,}/, "").trim();
-      return styleRail(language ? `┌─ ${language}` : "└─");
-    },
-    ...(highlightCode
-      ? {
-          highlightCode: (code: string, language?: string) =>
-            highlightCode(code, language).map(line => `${styleRail("│")} ${line}`),
-        }
-      : {}),
-  } as T;
-}
-
 export function findingContextText(finding: Finding): string {
   const location = finding.line ? `${finding.file}:${finding.line}` : finding.file;
   const lines = [

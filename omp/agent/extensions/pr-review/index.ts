@@ -18,8 +18,9 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Markdown, Text } from "@oh-my-pi/pi-tui";
-import { getMarkdownTheme } from "@oh-my-pi/pi-coding-agent";
+import { renderMarkdown } from "@oh-my-pi/pi-tui/text/markdown/index";
+import { replaceTabs, truncate } from "@oh-my-pi/pi-tui/text/width";
+import { bold } from "@oh-my-pi/pi-tui/theme/theme";
 import type {
   CustomMessage,
   ExtensionAPI,
@@ -47,7 +48,6 @@ import {
   patchContainsNewLine,
   qualityGateText,
   reviewEventLabel,
-  reviewMarkdownTheme,
   reviewPresentationText,
   reviewSubmissionError,
   severityRank,
@@ -215,13 +215,22 @@ function refreshWorkflowProgress(ctx: ExtensionContext, workflowOverride?: Revie
   }
 }
 
-function renderRecordCard(lines: string[], theme: Theme, completed: boolean): Text {
+type Rows = { render(width: number): string[] };
+
+function textRows(text: string, padX = 0): Rows {
+  const pad = " ".repeat(padX);
+  return {
+    render: width => text.split("\n").map(line => truncate(replaceTabs(`${pad}${line}`), width)),
+  };
+}
+
+function renderRecordCard(lines: string[], theme: Theme, completed: boolean): Rows {
   const rendered = lines.map((line, index) => {
-    if (index === 0) return theme.fg(completed ? "success" : "toolTitle", theme.bold(line));
+    if (index === 0) return theme.fg(completed ? "success" : "toolTitle", bold(line));
     if (index === 1) return theme.fg("muted", line);
     return theme.fg("dim", line);
   });
-  return new Text(rendered.join("\n"), 0, 0);
+  return textRows(rendered.join("\n"));
 }
 
 
@@ -463,7 +472,7 @@ function renderSummary(
   const raw = (message.details ?? null) as
     | (Partial<PrReviewState> & { viewMode?: ReviewPresentationMode })
     | null;
-  if (!raw) return new Text("", 1, 0);
+  if (!raw) return textRows("", 1);
   const { viewMode, ...reviewState } = raw;
   const state = hydrateState(reviewState);
   const mode = viewMode === "ste" && state.stePresentation ? "ste" : "original";
@@ -473,11 +482,10 @@ function renderSummary(
       : state.stePresentation
         ? "**Review view: Original** · Press `⌥O` for STE-style."
         : "**Review view: Original** · This recorded review has no STE-style presentation.";
-  const markdownTheme = reviewMarkdownTheme(
-    getMarkdownTheme(),
-    text => theme.fg("mdCodeBlockBorder", text),
-  );
-  return new Markdown(`${hint}\n\n${reviewPresentationText(state, mode)}`, 1, 0, markdownTheme);
+  const text = `${hint}\n\n${reviewPresentationText(state, mode)}`;
+  return {
+    render: (width: number) => renderMarkdown(text, width, { theme, paddingX: 1, paddingY: 0, codeFrame: true }),
+  };
 }
 
 function showReviewView(
@@ -562,7 +570,7 @@ async function runIssuesLoop(
     const flagged = rows.filter(row => row.flagged).length;
     const header = `PR #${state.pr} — ${state.title}  (${flagged}/${rows.length} flagged)`;
     const action = await ctx.ui.custom<IssueListAction>(
-      (tui, theme, keybindings, done) => new IssueList(tui, theme, keybindings, rows, header, done),
+      (_ui, theme, _keybindings, done) => new IssueList(theme, rows, header, done),
     );
 
     if (action.kind === "close") return;
@@ -1039,12 +1047,12 @@ export default function (pi: ExtensionAPI): void {
     },
     renderResult(result, options, theme, params) {
       if (options.isPartial) {
-        return new Text(theme.fg("warning", "Recording structured PR review..."), 0, 0);
+        return textRows(theme.fg("warning", "Recording structured PR review..."));
       }
       const details = result.details as ReviewRecordDetails | undefined;
       if (result.isError || !details) {
         const message = textFromContent(result.content) || "The PR review could not be recorded.";
-        return new Text(theme.fg("error", message), 0, 0);
+        return textRows(theme.fg("error", message));
       }
       return renderRecordCard(recordResultCardLines(details), theme, true);
     },
