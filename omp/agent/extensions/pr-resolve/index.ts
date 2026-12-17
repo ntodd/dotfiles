@@ -6,7 +6,7 @@
 //   /pr-resolve-back      return from a discussion, investigation, fix, or verification
 //   pr_resolve_update     persist an item's disposition, fix, response, and evidence
 
-import { Text } from "@oh-my-pi/pi-tui";
+import { replaceTabs, truncate } from "@oh-my-pi/pi-tui/text/width";
 import type {
   CustomMessage,
   ExtensionAPI,
@@ -76,14 +76,23 @@ function stateFromBranch(sessionManager: { getBranch(leafId?: string | null): un
   return null;
 }
 
-function renderSummary(message: CustomMessage<PrResolveState>, _options: { expanded: boolean }, theme: Theme): Text {
+type Rows = { render(width: number): string[] };
+
+function textRows(text: string, padX = 0): Rows {
+  const pad = " ".repeat(padX);
+  return {
+    render: width => text.split("\n").map(line => truncate(replaceTabs(`${pad}${line}`), width)),
+  };
+}
+
+function renderSummary(message: CustomMessage<PrResolveState>, _options: { expanded: boolean }, theme: Theme): Rows {
   const state = normalizeResolveState(message.details);
-  if (!state.repo || !state.pr) return new Text("", 1, 0);
+  if (!state.repo || !state.pr) return textRows("", 1);
   const lines = [theme.fg("accent", `PR Resolve — #${state.pr} ${state.title}`), ...resolveOverviewText(state).split("\n").slice(1)];
   const selected = selectedThreadItems(state).length;
   if (selected > 0) lines.push(theme.fg("muted", `${selected} thread(s) selected for publishing.`));
   lines.push("", theme.fg("dim", "Run /pr-feedback to triage, fix, verify, reply, and resolve."));
-  return new Text(lines.join("\n"), 1, 0);
+  return textRows(lines.join("\n"), 1);
 }
 
 function refreshStatus(ctx: ExtensionContext, state: PrResolveState | null): void {
@@ -352,7 +361,7 @@ async function runFeedbackLoop(
     const open = rows.filter(row => row.status !== "resolved").length;
     const header = `PR #${state.pr} — ${state.title}  (${open} open, ${selected} selected)`;
     const action = await ctx.ui.custom<FeedbackListAction>(
-      (tui, theme, keybindings, done) => new FeedbackList(tui, theme, keybindings, rows, header, done),
+      (_ui, theme, _keybindings, done) => new FeedbackList(theme, rows, header, done),
     );
 
     if (action.kind === "close") return;
@@ -486,16 +495,14 @@ export default function (pi: ExtensionAPI): void {
       };
     },
     renderCall(params, _options, theme) {
-      return new Text(theme.fg("toolTitle", `Updating PR feedback: ${params.item_id}`), 0, 0);
+      return textRows(theme.fg("toolTitle", `Updating PR feedback: ${params.item_id}`));
     },
     renderResult(result, options, theme) {
-      if (options.isPartial) return new Text(theme.fg("warning", "Recording PR feedback update..."), 0, 0);
-      if (result.isError) return new Text(theme.fg("error", "PR feedback update failed."), 0, 0);
+      if (options.isPartial) return textRows(theme.fg("warning", "Recording PR feedback update..."));
+      if (result.isError) return textRows(theme.fg("error", "PR feedback update failed."));
       const details = result.details as { title?: string; status?: string; evidenceCount?: number } | undefined;
-      return new Text(
+      return textRows(
         theme.fg("success", `${details?.title ?? "Feedback"} — ${details?.status ?? "updated"} (${details?.evidenceCount ?? 0} evidence item(s))`),
-        0,
-        0,
       );
     },
   });

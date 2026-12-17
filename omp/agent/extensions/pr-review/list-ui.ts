@@ -1,31 +1,13 @@
-// Interactive issues list for the pr-review extension.
+// The command handler re-invokes `ctx.ui.custom()` after every action, so this view keeps no
+// state between mounts and rebuilds from the latest ReviewState.
 //
-// Rendered through `ctx.ui.custom(...)` from the `/pr-issues` command loop.
-// The component is deliberately stateless between renders: the command
-// handler owns the ReviewState and re-invokes `custom()` after every action,
-// so each pass gets a fresh list built from the latest state.
-//
-// Keys:
-//   up/down (or j/k)  navigate
-//   /                 filter by text
-//   enter / c         quick tool-free discussion
-//   i                 investigate with the issue-digger agent
-//   o                 discuss the PR walkthrough and senior-engineering gate
-//   m                 toggle "flag for inline PR comment"
-//   n                 edit a personal note for the issue
-//   s                 go to submit
+// Keys: up/down or j/k move, pgup/pgdn/home/end page, / filters (enter keeps the filter, esc
+// clears it), enter/c discuss, i investigate, o overview, m flag, n note, s submit, esc/q close.
 
-import {
-  Container,
-  KeybindingsManager,
-  SelectList,
-  type SelectItem,
-  TUI,
-  matchesKey,
-  replaceTabs,
-  truncateToWidth,
-} from "@oh-my-pi/pi-tui";
-import { getSelectListTheme, type Theme } from "@oh-my-pi/pi-coding-agent";
+import type { Theme } from "@oh-my-pi/pi-coding-agent";
+import { decodeKey } from "@oh-my-pi/pi-tui/driver/input/keys";
+import { replaceTabs, truncate } from "@oh-my-pi/pi-tui/text/width";
+import { ListNav } from "./list-nav.ts";
 
 export type IssueListAction =
   | { kind: "overview" }
@@ -53,119 +35,102 @@ function severityColor(severity: string): "error" | "warning" | "success" | "mut
   return "muted";
 }
 
-export class IssueList extends Container {
-  #list?: SelectList;
+export class IssueList {
   #theme: Theme;
   #done: (result: IssueListAction) => void;
-  #selectedFindingIndex: number;
+  #items: IssueRow[];
   #header: string;
+  #nav: ListNav<IssueRow>;
 
-  constructor(
-    tui: TUI,
-    theme: Theme,
-    keybindings: KeybindingsManager,
-    items: IssueRow[],
-    header: string,
-    done: (result: IssueListAction) => void,
-  ) {
-    super();
+  constructor(theme: Theme, items: IssueRow[], header: string, done: (result: IssueListAction) => void) {
     this.#theme = theme;
-    this.#done = done;
-    this.#selectedFindingIndex = items[0]?.index ?? -1;
+    this.#items = items;
     this.#header = header;
-
-    if (items.length > 0) {
-      const selectItems: SelectItem[] = items.map(row => ({
-        value: String(row.index),
-        label: `${theme.fg(severityColor(row.severity), row.severity.toUpperCase())}  ${row.title}`,
-        icon: row.flagged ? "⚑" : undefined,
-        description: row.noted ? `${row.location} · note` : row.location,
-      }));
-      this.#list = new SelectList(selectItems, Math.min(items.length, 14), getSelectListTheme());
-      this.#list.onSelectionChange = item => {
-        this.#selectedFindingIndex = Number(item.value);
-      };
-      this.#list.onSelect = item => {
-        this.#done({ kind: "chat", index: Number(item.value) });
-      };
-      this.addChild(this.#list);
-    }
-    void tui;
-    void keybindings;
+    this.#done = done;
+    this.#nav = new ListNav(items, row => `${row.severity} ${row.title} ${row.location}`);
   }
 
-  override handleInput(data: string): void {
-    // Actions that change state or leave the list are handled here;
-    // navigation and filtering fall through to the select list.
-    if (matchesKey(data, "escape") || data === "q") {
+  handleInput(data: string): void {
+    const key = decodeKey(data, {});
+    if (!key) return;
+    const id = key.id;
+
+    if (this.#items.length === 0) {
+      if (id === "enter" || id === "s") this.#done({ kind: "submit" });
+      else if (id === "o") this.#done({ kind: "overview" });
+      else if (id === "escape" || id === "q") this.#done({ kind: "close" });
+      return;
+    }
+    if (this.#nav.handleKey(key)) return;
+    if (id === "escape" || id === "q") {
       this.#done({ kind: "close" });
       return;
     }
-    if (!this.#list) {
-      if (matchesKey(data, "enter") || data === "s") {
-        this.#done({ kind: "submit" });
-      } else if (data === "o") {
-        this.#done({ kind: "overview" });
-      }
-      return;
-    }
-    if (data === "m") {
-      this.#done({ kind: "toggle-flag", index: this.#selectedFindingIndex });
-      return;
-    }
-    if (data === "n") {
-      this.#done({ kind: "edit-note", index: this.#selectedFindingIndex });
-      return;
-    }
-    if (data === "c") {
-      this.#done({ kind: "chat", index: this.#selectedFindingIndex });
-      return;
-    }
-    if (data === "i") {
-      this.#done({ kind: "investigate", index: this.#selectedFindingIndex });
-      return;
-    }
-    if (data === "o") {
+    if (id === "o") {
       this.#done({ kind: "overview" });
       return;
     }
-    if (data === "s") {
+    if (id === "s") {
       this.#done({ kind: "submit" });
       return;
     }
-    this.#list.handleInput(data);
+    const current = this.#nav.current();
+    if (!current) return;
+    if (id === "enter" || id === "c") this.#done({ kind: "chat", index: current.index });
+    else if (id === "i") this.#done({ kind: "investigate", index: current.index });
+    else if (id === "m") this.#done({ kind: "toggle-flag", index: current.index });
+    else if (id === "n") this.#done({ kind: "edit-note", index: current.index });
   }
 
-  override render(width: number): readonly string[] {
-    const inner = Math.max(10, width - 2);
-    const lines: string[] = [];
-    lines.push(this.#theme.fg("accent", this.#header));
-    lines.push("");
-    if (this.#list) {
-      for (const line of this.#list.render(inner)) {
-        lines.push(truncateToWidth(replaceTabs(line), width));
-      }
+  render(width: number): string[] {
+    const theme = this.#theme;
+    const nav = this.#nav;
+    const lines: string[] = [truncate(replaceTabs(theme.fg("accent", this.#header)), width), ""];
+
+    if (this.#items.length === 0) {
+      lines.push(truncate(theme.fg("success", "No findings. Press Enter or s to choose the review decision."), width));
       lines.push("");
-      const help = this.#theme.fg(
-        "muted",
-        "enter/c: discuss  i: investigate  o: overview  m: flag  n: note  s: decide/submit  /: filter  esc/q: close",
-      );
-      lines.push(truncateToWidth(help, width));
-    } else {
-      lines.push(this.#theme.fg("success", "No findings. Press Enter or s to choose the review decision."));
-      lines.push("");
-      lines.push(
-        truncateToWidth(
-          this.#theme.fg("muted", "enter/s: decide and submit  o: overview  esc/q: close"),
-          width,
-        ),
-      );
+      lines.push(truncate(theme.fg("muted", "enter/s: decide and submit  o: overview  esc/q: close"), width));
+      return lines;
     }
-    return lines;
-  }
 
-  override invalidate(): void {
-    this.#list?.invalidate();
-    super.invalidate();
+    if (nav.filtering || nav.query) {
+      const caret = nav.filtering ? "▏" : "";
+      lines.push(truncate(replaceTabs(theme.fg("muted", `filter: ${nav.query}${caret}`)), width));
+    }
+
+    const page = nav.page();
+    if (page.length === 0) {
+      lines.push(truncate(theme.fg("muted", "No matches. Press esc to clear the filter."), width));
+    } else {
+      const hasFlags = this.#items.some(row => row.flagged);
+      for (const { item: row, selected } of page) {
+        const flag = hasFlags ? (row.flagged ? `${theme.fg("warning", "⚑")} ` : "  ") : "";
+        const label = `${theme.fg(severityColor(row.severity), row.severity.toUpperCase())}  ${row.title}`;
+        const detail = `${row.location}${row.noted ? " · note" : ""}`;
+        lines.push(
+          truncate(
+            replaceTabs(
+              selected
+                ? `${theme.fg("accent", "› ")}${flag}${label}${theme.fg("muted", `  ${detail}`)}`
+                : `  ${flag}${label}${theme.fg("dim", `  ${detail}`)}`,
+            ),
+            width,
+          ),
+        );
+      }
+    }
+
+    lines.push("");
+    lines.push(
+      truncate(
+        theme.fg(
+          "muted",
+          "enter/c: discuss  i: investigate  o: overview  m: flag  n: note  s: decide/submit  /: filter  esc/q: close",
+        ),
+        width,
+      ),
+    );
+    return lines;
   }
 }

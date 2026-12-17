@@ -14,7 +14,6 @@ import {
   parseSteReviewPresentation,
   parsePrReviewArgs,
   patchContainsNewLine,
-  reviewMarkdownTheme,
   reviewPresentationText,
   reviewProseForSimplification,
   reviewSubmissionError,
@@ -546,23 +545,6 @@ describe("review presentation views", () => {
     assert.equal(message.details.viewMode, "ste");
     assert.equal(message.details.summary, state.summary);
     assert.doesNotMatch(message.content, /The change keeps the review state/);
-  });
-
-  it("renders highlighted code with a rail instead of literal fence rows", () => {
-    const theme = reviewMarkdownTheme(
-      {
-        codeBlockBorder: (text: string) => `border:${text}`,
-        highlightCode: (code: string) => code.split("\n"),
-      },
-      text => `rail:${text}`,
-    );
-
-    assert.equal(theme.codeBlockBorder("```typescript"), "rail:┌─ typescript");
-    assert.equal(theme.codeBlockBorder("```"), "rail:└─");
-    assert.deepEqual(theme.highlightCode?.("first\nsecond", "typescript"), [
-      "rail:│ first",
-      "rail:│ second",
-    ]);
   });
 
   it("parses fenced JSON only when every canonical item has matching prose", () => {

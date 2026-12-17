@@ -1,14 +1,13 @@
-import {
-  Container,
-  KeybindingsManager,
-  SelectList,
-  type SelectItem,
-  TUI,
-  matchesKey,
-  replaceTabs,
-  truncateToWidth,
-} from "@oh-my-pi/pi-tui";
-import { getSelectListTheme, type Theme } from "@oh-my-pi/pi-coding-agent";
+// The command handler re-invokes `ctx.ui.custom()` after every action, so this view keeps no
+// state between mounts and rebuilds from the latest resolve state.
+//
+// Keys: up/down or j/k move, pgup/pgdn/home/end page, / filters (enter keeps the filter, esc
+// clears it), plus the item and list actions listed in the help line.
+
+import type { Theme } from "@oh-my-pi/pi-coding-agent";
+import { decodeKey } from "@oh-my-pi/pi-tui/driver/input/keys";
+import { replaceTabs, truncate } from "@oh-my-pi/pi-tui/text/width";
+import { ListNav } from "./list-nav.ts";
 
 export type FeedbackListAction =
   | { kind: "overview" }
@@ -35,6 +34,18 @@ export interface FeedbackRow {
   outdated: boolean;
 }
 
+const INDEXED_ACTIONS: Record<string, FeedbackListAction["kind"]> = {
+  enter: "chat",
+  x: "toggle-select",
+  d: "disposition",
+  r: "edit-response",
+  n: "edit-note",
+  c: "chat",
+  i: "investigate",
+  f: "fix",
+  v: "verify",
+};
+
 function statusColor(status: string): "error" | "warning" | "success" | "muted" | "accent" {
   if (status === "untriaged") return "warning";
   if (status === "accepted" || status === "fixed") return "accent";
@@ -43,102 +54,87 @@ function statusColor(status: string): "error" | "warning" | "success" | "muted" 
   return "error";
 }
 
-export class FeedbackList extends Container {
-  #list: SelectList;
+export class FeedbackList {
   #theme: Theme;
   #done: (result: FeedbackListAction) => void;
-  #selectedIndex: number;
+  #items: FeedbackRow[];
   #header: string;
+  #nav: ListNav<FeedbackRow>;
 
-  constructor(
-    tui: TUI,
-    theme: Theme,
-    keybindings: KeybindingsManager,
-    items: FeedbackRow[],
-    header: string,
-    done: (result: FeedbackListAction) => void,
-  ) {
-    super();
+  constructor(theme: Theme, items: FeedbackRow[], header: string, done: (result: FeedbackListAction) => void) {
     this.#theme = theme;
-    this.#done = done;
-    this.#selectedIndex = items[0]?.index ?? 0;
+    this.#items = items;
     this.#header = header;
-
-    const selectItems: SelectItem[] = items.map(row => {
-      const suffix = [row.kind === "check" ? "check" : "", row.outdated ? "outdated" : "", row.noted ? "note" : ""]
-        .filter(Boolean)
-        .join(" · ");
-      return {
-        value: String(row.index),
-        label: `${theme.fg(statusColor(row.status), row.status.toUpperCase())}  ${row.title}`,
-        icon: row.selected ? "*" : undefined,
-        description: suffix ? `${row.location} · ${suffix}` : row.location,
-      };
-    });
-    this.#list = new SelectList(selectItems, Math.min(items.length, 14), getSelectListTheme());
-    this.#list.onSelectionChange = item => {
-      this.#selectedIndex = Number(item.value);
-    };
-    this.#list.onSelect = item => {
-      this.#done({ kind: "chat", index: Number(item.value) });
-    };
-    this.addChild(this.#list);
-    void tui;
-    void keybindings;
+    this.#done = done;
+    this.#nav = new ListNav(items, row => `${row.status} ${row.kind} ${row.location} ${row.title}`);
   }
 
-  override handleInput(data: string): void {
-    if (matchesKey(data, "escape") || data === "q") {
+  handleInput(data: string): void {
+    const key = decodeKey(data, {});
+    if (!key) return;
+    if (this.#nav.handleKey(key)) return;
+    const id = key.id;
+    if (id === "escape" || id === "q") {
       this.#done({ kind: "close" });
       return;
     }
-    const indexedActions: Record<string, FeedbackListAction["kind"]> = {
-      x: "toggle-select",
-      d: "disposition",
-      r: "edit-response",
-      n: "edit-note",
-      c: "chat",
-      i: "investigate",
-      f: "fix",
-      v: "verify",
-    };
-    const indexedKind = indexedActions[data];
-    if (indexedKind) {
-      this.#done({ kind: indexedKind, index: this.#selectedIndex } as FeedbackListAction);
+    const indexed = INDEXED_ACTIONS[id];
+    if (indexed) {
+      const current = this.#nav.current();
+      if (current) this.#done({ kind: indexed, index: current.index } as FeedbackListAction);
       return;
     }
-    if (data === "o") {
-      this.#done({ kind: "overview" });
-      return;
-    }
-    if (data === "u") {
-      this.#done({ kind: "refresh" });
-      return;
-    }
-    if (data === "s") {
-      this.#done({ kind: "submit" });
-      return;
-    }
-    this.#list.handleInput(data);
+    if (id === "o") this.#done({ kind: "overview" });
+    else if (id === "u") this.#done({ kind: "refresh" });
+    else if (id === "s") this.#done({ kind: "submit" });
   }
 
-  override render(width: number): readonly string[] {
-    const inner = Math.max(10, width - 2);
-    const lines: string[] = [this.#theme.fg("accent", this.#header), ""];
-    for (const line of this.#list.render(inner)) {
-      lines.push(truncateToWidth(replaceTabs(line), width));
+  render(width: number): string[] {
+    const theme = this.#theme;
+    const nav = this.#nav;
+    const lines: string[] = [truncate(replaceTabs(theme.fg("accent", this.#header)), width), ""];
+
+    if (nav.filtering || nav.query) {
+      const caret = nav.filtering ? "▏" : "";
+      lines.push(truncate(replaceTabs(theme.fg("muted", `filter: ${nav.query}${caret}`)), width));
     }
+
+    const page = nav.page();
+    if (this.#items.length === 0) {
+      lines.push(truncate(theme.fg("success", "No feedback to triage."), width));
+    } else if (page.length === 0) {
+      lines.push(truncate(theme.fg("muted", "No matches. Press esc to clear the filter."), width));
+    } else {
+      for (const { item: row, selected } of page) {
+        const marker = row.selected ? "* " : "  ";
+        const label = `${theme.fg(statusColor(row.status), row.status.toUpperCase())}  ${row.title}`;
+        const suffix = [row.kind === "check" ? "check" : "", row.outdated ? "outdated" : "", row.noted ? "note" : ""]
+          .filter(Boolean)
+          .join(" · ");
+        const detail = suffix ? `${row.location} · ${suffix}` : row.location;
+        lines.push(
+          truncate(
+            replaceTabs(
+              selected
+                ? `${theme.fg("accent", "› ")}${marker}${label}${theme.fg("muted", `  ${detail}`)}`
+                : `  ${marker}${label}${theme.fg("dim", `  ${detail}`)}`,
+            ),
+            width,
+          ),
+        );
+      }
+    }
+
     lines.push("");
-    const help = this.#theme.fg(
-      "muted",
-      "enter/c discuss  i investigate  f fix  v verify  d status  r reply  x select  u refresh  s submit  o overview  q close",
+    lines.push(
+      truncate(
+        theme.fg(
+          "muted",
+          "enter/c discuss  i investigate  f fix  v verify  d status  r reply  x select  u refresh  s submit  o overview  / filter  q close",
+        ),
+        width,
+      ),
     );
-    lines.push(truncateToWidth(help, width));
     return lines;
-  }
-
-  override invalidate(): void {
-    this.#list.invalidate();
-    super.invalidate();
   }
 }
