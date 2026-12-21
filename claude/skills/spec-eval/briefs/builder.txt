@@ -1,0 +1,15 @@
+Implement @{spec} fully[[design:, following @{design}]]. Use the design elements and components from the existing app. Work test first, follow the spec closely, and verify in the headless browser as you go. Do not stop until the spec is complete or you cannot continue without my input.
+
+Read the spec[[design: and the design doc]] in full before you start. Where the spec gives a name, a shape, a limit or a status code, use it as written.
+
+Work only from this branch. Do not look at other branches, pull requests or earlier implementations of this feature. Do not search the remote for them.
+
+[[design:Commit as the design doc says.]][[nodesign:Commit as you go, in steps a reviewer could follow.]] Push to this branch. Do not open a pull request.
+
+When you finish, write your report as your final message, under exactly these headings, each present even if empty:
+
+## Where the spec was silent
+## Disagreements with the spec
+## Not built
+## Not verified
+## How I verified

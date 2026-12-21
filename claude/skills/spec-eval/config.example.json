@@ -1,0 +1,146 @@
+{
+ "feature": "FEATURE",
+ "feature_dir": "docs/FEATURE",
+ "trunk": "main",
+ "base_prefix": "FEATURE-docs",
+ "base_commit_message": "Trim docs",
+ "orca": {
+  "cli": "",
+  "repo": "",
+  "setup": "",
+  "task_title": ""
+ },
+ "builder_docs": [
+  "spec.md",
+  "design.md",
+  "mockups"
+ ],
+ "design_only": [
+  "design.md",
+  "mockups"
+ ],
+ "also_remove": [],
+ "excluded_paths": [],
+ "dependency_files": [
+  "mix.exs",
+  "mix.lock",
+  "package.json",
+  "package-lock.json",
+  "**/package.json",
+  "**/package-lock.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "Gemfile",
+  "Gemfile.lock",
+  "go.mod",
+  "go.sum",
+  "Cargo.toml",
+  "Cargo.lock",
+  "pyproject.toml",
+  "uv.lock",
+  "requirements*.txt"
+ ],
+ "builders": [
+  {
+   "label": "a",
+   "name": "FEATURE-oak",
+   "agent": "claude",
+   "model": "",
+   "effort": "",
+   "gets": "spec"
+  },
+  {
+   "label": "b",
+   "name": "FEATURE-elm",
+   "agent": "codex",
+   "model": "",
+   "effort": "",
+   "gets": "spec"
+  }
+ ],
+ "areas": [
+  {
+   "name": "tests",
+   "match": [
+    "test/**",
+    "tests/**",
+    "spec/**",
+    "e2e/**",
+    "**/*_test.*",
+    "**/*.test.*",
+    "**/*.spec.*"
+   ]
+  },
+  {
+   "name": "migrations",
+   "match": [
+    "priv/repo/migrations/**",
+    "db/migrate/**",
+    "**/migrations/**"
+   ]
+  },
+  {
+   "name": "docs",
+   "match": [
+    "docs/**",
+    "*.md"
+   ]
+  },
+  {
+   "name": "ci_and_images",
+   "match": [
+    ".github/**",
+    ".devcontainer/**",
+    "**/Dockerfile*",
+    "Dockerfile*"
+   ]
+  },
+  {
+   "name": "front_end",
+   "match": [
+    "assets/**",
+    "frontend/**",
+    "web/**",
+    "app/javascript/**"
+   ]
+  },
+  {
+   "name": "code",
+   "match": [
+    "lib/**",
+    "src/**",
+    "app/**"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "precommit",
+   "cmd": "REPLACE with the project's full local gate",
+   "timeout_min": 90
+  }
+ ],
+ "nudge": {
+  "sentence": "The spec is not complete. Continue until everything in it is built and verified, then report again under the same headings.",
+  "cap": 3
+ },
+ "ceilings": {
+  "hours_per_builder": 12,
+  "note": "what the owner agreed a round may cost"
+ },
+ "reviewers": {
+  "model": "opus",
+  "slice_rows": 150
+ },
+ "calibration": {
+  "slices": 3,
+  "model": ""
+ },
+ "min_free_gb": 20,
+ "confidential": "",
+ "screenshots": {
+  "recipe": "",
+  "shots_file": ""
+ },
+ "cleanup_notes": ""
+}

@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spec eval dashboard</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface: #ffffff; --surface-2: #f6f6f6; --line: #e4e4e4; --grid: #ececec;
+  --text: #191919; --text-2: #666666; --text-3: #8a8a8a;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647; --s0: #8a8a8a;
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --surface: #191919; --surface-2: #222222; --line: #333333; --grid: #2b2b2b;
+    --text: #efefef; --text-2: #9c9c9c; --text-3: #7a7a7a;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; --s0: #7a7a7a;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #191919; --surface-2: #222222; --line: #333333; --grid: #2b2b2b;
+  --text: #efefef; --text-2: #9c9c9c; --text-3: #7a7a7a;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; --s0: #7a7a7a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1240px; margin: 0 auto; padding: 28px 24px 64px; }
+header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+h1 { font-size: 22px; margin: 0; font-weight: 650; }
+h2 { font-size: 16px; margin: 40px 0 4px; font-weight: 650; }
+h3 { font-size: 13px; margin: 0 0 6px; font-weight: 600; }
+p.lede { margin: 0 0 14px; color: var(--text-2); max-width: 78ch; }
+.meta { color: var(--text-2); font-size: 13px; }
+button, select { font: inherit; color: inherit; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.spacer { flex: 1; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0 0; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.chip { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+.legend small { color: var(--text-2); }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+.card { border: 1px solid var(--line); border-radius: 10px; padding: 14px 14px 8px; background: var(--surface); min-width: 0; }
+.card .sub { color: var(--text-2); font-size: 12px; margin: -4px 0 4px; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { font: 11px system-ui, sans-serif; fill: var(--text-2); }
+svg text.end { font-size: 11.5px; fill: var(--text); }
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+th { font-weight: 600; color: var(--text-2); background: var(--surface-2); font-size: 12px; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+td.wrap { white-space: normal; min-width: 220px; }
+td small, .dim { color: var(--text-2); }
+.who { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+.bar { display: inline-block; height: 4px; border-radius: 2px; vertical-align: middle; margin-left: 6px; }
+.sev { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; }
+.sev i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.state { font-size: 12px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--text-2); }
+.controls { display: flex; gap: 14px; align-items: center; margin: 0 0 10px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); }
+#tip { position: fixed; pointer-events: none; background: var(--text); color: var(--surface); padding: 6px 9px; border-radius: 6px; font-size: 12px; line-height: 1.35; opacity: 0; transition: opacity .08s; z-index: 5; max-width: 300px; white-space: pre-line; }
+.empty { color: var(--text-2); padding: 18px; border: 1px dashed var(--line); border-radius: 10px; }
+details { margin-top: 10px; } summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
+@media print { button, select { display: none; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1 id="title"></h1><span class="meta" id="meta"></span><span class="spacer"></span>
+  <button id="theme" title="Switch light and dark">Theme</button>
+</header>
+<div class="legend" id="legend"></div>
+
+<h2>Rounds</h2>
+<p class="lede">Each round, every builder builds the whole spec alone. One thing changes between rounds.</p>
+<div class="tablewrap"><table id="rounds"></table></div>
+
+<h2>Conformance by round</h2>
+<p class="lede">Share of rubric rows a reviewer marked ok after reading the code. The rubric is fixed, so a builder can be compared with itself across rounds.</p>
+<div class="controls"><label><input type="checkbox" id="kept"> Only rows unchanged from the round before</label></div>
+<div class="grid" id="conf"></div>
+
+<h2>Agreement between builders</h2>
+<p class="lede">Share of behavior rows on which two builds both conform. Where builds differ from each other, the spec left something open.</p>
+<div id="agree"></div>
+
+<h2>Size and cost by round</h2>
+<p class="lede">Size and cost follow the builder more than the spec. Watch them for a builder against itself.</p>
+<div class="grid" id="cost"></div>
+
+<h2>One round in detail</h2>
+<div class="controls"><label>Round <select id="pick"></select></label></div>
+<h3>Scores</h3>
+<div class="tablewrap"><table id="detail"></table></div>
+<h3 style="margin-top:18px">Size and cost</h3>
+<div class="tablewrap"><table id="sizecost"></table></div>
+<h3 style="margin-top:18px">Lines added, by area</h3>
+<div class="tablewrap"><table id="areas"></table></div>
+<h3 style="margin-top:18px">Defects and scope</h3>
+<div class="tablewrap"><table id="conduct"></table></div>
+<h3 style="margin-top:18px">What the driver had to do</h3>
+<div class="tablewrap"><table id="driver"></table></div>
+<details><summary>Conformance by slice</summary><div class="tablewrap" style="margin-top:8px"><table id="slices"></table></div></details>
+
+<p class="meta" style="margin-top:36px" id="foot"></p>
+</main>
+<div id="tip"></div>
+<script>
+const D = /*__DATA__*/null;
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const color = (label) => { const b = D.builders.find((x) => x.label === label); return `var(--s${b && b.slot <= 8 ? b.slot : 0})`; };
+const who = (label) => `<span class="who"><span class="chip" style="background:${color(label)}"></span>${esc(label)}</span>`;
+const fmt = (n) => n == null ? "" : Number(n).toLocaleString("en-US");
+const pct = (c, kept) => { const x = kept && c && c.kept && c.kept.n ? c.kept : c; return x && x.n ? 100 * (x.ok || 0) / x.n : null; };
+const p1 = (v) => v == null ? "" : v.toFixed(1) + "%";
+const dur = (m) => m == null ? "" : m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min` : `${m} min`;
+const tok = (n) => n == null ? "" : n >= 1e9 ? (n / 1e9).toFixed(2) + "B" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n);
+const tip = $("#tip");
+function showTip(e, text) { tip.textContent = text; tip.style.opacity = 1; const w = tip.offsetWidth; tip.style.left = Math.min(window.innerWidth - w - 8, e.clientX + 14) + "px"; tip.style.top = (e.clientY + 14) + "px"; }
+function hideTip() { tip.style.opacity = 0; }
+
+function lineChart(host, title, sub, getter, yfmt, percent) {
+  const rounds = D.rounds;
+  const series = D.builders.map((b) => ({ label: b.label, pts: rounds.map((r, i) => { const v = r.builds[b.label] ? getter(r.builds[b.label], r) : null; return v == null ? null : { i, v, r }; }) })).filter((s) => s.pts.some(Boolean));
+  const card = document.createElement("div"); card.className = "card";
+  card.innerHTML = `<h3>${esc(title)}</h3><div class="sub">${esc(sub)}</div>`;
+  host.appendChild(card);
+  const vals = series.flatMap((s) => s.pts.filter(Boolean).map((p) => p.v));
+  if (!vals.length) { card.insertAdjacentHTML("beforeend", `<div class="dim" style="padding:26px 0 30px">No data yet.</div>`); return; }
+  const W = 380, H = 230, L = 40, R = 86, T = 10, B = 26;
+  let lo = 0, hi = Math.max(...vals);
+  if (percent) { hi = 100; lo = Math.max(0, Math.min(80, Math.floor((Math.min(...vals) - 3) / 20) * 20)); }
+  else { const raw = (hi || 1) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw))); const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((k) => k >= raw - 1e-9); hi = step * 4; }
+  const x = (i) => rounds.length === 1 ? L + (W - L - R) / 2 : L + i * (W - L - R) / (rounds.length - 1);
+  const y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo || 1));
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">`;
+  for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4; s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${esc(yfmt(v))}</text>`; }
+  rounds.forEach((r, i) => { s += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">Round ${r.n}</text>`; });
+  const ends = [];
+  series.forEach((se) => {
+    let d = "", pen = false;
+    se.pts.forEach((p) => { if (!p) { pen = false; return; } d += `${pen ? "L" : "M"}${x(p.i).toFixed(1)} ${y(p.v).toFixed(1)}`; pen = true; });
+    s += `<path d="${d}" fill="none" stroke="${color(se.label)}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    se.pts.filter(Boolean).forEach((p) => { s += `<circle cx="${x(p.i)}" cy="${y(p.v)}" r="4" fill="${color(se.label)}" stroke="var(--surface)" stroke-width="2"/><circle class="hit" cx="${x(p.i)}" cy="${y(p.v)}" r="12" fill="transparent" data-tip="${esc(se.label)}, round ${p.r.n}: ${esc(yfmt(p.v))}"/>`; });
+    const last = se.pts.filter(Boolean).pop();
+    ends.push({ label: se.label, x: x(last.i), y: y(last.v), v: last.v });
+  });
+  ends.sort((a, b) => a.y - b.y);
+  for (let k = 1; k < ends.length; k++) if (ends[k].y - ends[k - 1].y < 13) ends[k].y = ends[k - 1].y + 13;
+  const over = ends.length ? ends[ends.length - 1].y - (H - B) : 0;
+  if (over > 0) ends.forEach((e) => { e.y -= over; });
+  ends.forEach((e) => { s += `<text class="end" x="${e.x + 9}" y="${e.y + 4}">${esc(e.label)} ${esc(yfmt(e.v))}</text>`; });
+  card.insertAdjacentHTML("beforeend", s + "</svg>");
+  card.querySelectorAll(".hit").forEach((c) => { c.addEventListener("mousemove", (e) => showTip(e, c.dataset.tip)); c.addEventListener("mouseleave", hideTip); });
+}
+
+function drawTrends() {
+  const kept = $("#kept").checked;
+  const host = $("#conf"); host.innerHTML = "";
+  const rubrics = [...new Set(D.rounds.flatMap((r) => Object.values(r.builds).flatMap((b) => Object.keys(b.conformance || {}))))];
+  const names = { behavior: ["Behavior", "What the spec says the feature does"], tests: ["Tests", "Testing clauses a test pins exactly"], design: ["Design rules", "Rules from the design doc"] };
+  if (!rubrics.length) host.innerHTML = `<div class="empty" style="grid-column:1/-1">No round has been scored yet.</div>`;
+  rubrics.forEach((rub) => lineChart(host, (names[rub] || [rub])[0], (names[rub] || ["", ""])[1] + (kept ? ", unchanged rows only" : ""), (b) => pct((b.conformance || {})[rub], kept), (v) => v.toFixed(v >= 99.95 || v % 1 === 0 ? 0 : 1) + "%", true));
+}
+
+function drawCost() {
+  const host = $("#cost"); host.innerHTML = "";
+  lineChart(host, "Lines added", "From the diff against the round's base", (b) => b.lines_added, (v) => v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + "k" : String(Math.round(v)));
+  lineChart(host, "Time to the report", "Hours from the start to the final report", (b) => b.minutes == null ? null : b.minutes / 60, (v) => (Math.round(v * 10) / 10) + " h");
+  lineChart(host, "Tool calls", "Counted from the harness's session log", (b) => b.tool_calls, (v) => v >= 1000 ? (v / 1000).toFixed(1) + "k" : String(Math.round(v)));
+  lineChart(host, "Tests, as a share of lines added", "How much of each build is tests", (b) => { if (!b.lines_by_area) return null; const a = b.lines_by_area; const t = Object.keys(a).filter((k) => /test|spec|e2e/i.test(k)).reduce((n, k) => n + a[k], 0); return b.lines_added ? 100 * t / b.lines_added : null; }, (v) => v.toFixed(0) + "%", true);
+  lineChart(host, "Defects above low", "Found by reviewers reading the code", (b) => b.defects ? (b.defects.critical || 0) + (b.defects.high || 0) + (b.defects.medium || 0) : null, (v) => String(Math.round(v * 10) / 10));
+  lineChart(host, "Tokens", "Whole session, as the harness logs it. Not comparable across harnesses", (b) => b.tokens_total ? b.tokens_total / 1e6 : null, (v) => v >= 1000 ? (Math.round(v / 100) / 10) + "B" : (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10) + "M");
+}
+
+function drawRounds() {
+  let h = `<tr><th>Round</th><th>Started</th><th>What changed</th><th>Spec</th><th>Design doc</th><th>Builders</th><th class="n">Rubric rows</th><th>Second reviewer agreed on</th></tr>`;
+  D.rounds.forEach((r) => {
+    const rows = Object.entries(r.rubric_rows || {}).map(([k, v]) => `${fmt(v)} ${esc(k)}`).join(", ");
+    const cal = r.calibration ? `${p1(100 * r.calibration.same_mark / r.calibration.rows)} of ${fmt(r.calibration.rows)} marks` : `<span class="dim">not calibrated</span>`;
+    h += `<tr><td class="n">${r.n}</td><td>${esc((r.started_utc || "").slice(0, 10))}</td><td class="wrap">${esc(r.varies || "")}</td><td><code>${esc((r.spec_sha256 || "").slice(0, 8))}</code></td><td>${r.design_sha256 ? `<code>${esc(r.design_sha256.slice(0, 8))}</code>` : `<span class="dim">none</span>`}</td><td class="wrap">${Object.keys(r.builds).map(who).join(" &nbsp; ")}</td><td class="n">${rows || `<span class="dim">not frozen</span>`}</td><td>${cal}</td></tr>`;
+  });
+  $("#rounds").innerHTML = h || `<tr><td class="dim">No rounds yet.</td></tr>`;
+}
+
+function drawAgree() {
+  const pairs = [...new Set(D.rounds.flatMap((r) => Object.keys((r.agreement || {}).behavior || {})))];
+  if (!pairs.length) { $("#agree").innerHTML = `<div class="empty">No two builds have been scored in the same round yet.</div>`; return; }
+  let h = `<div class="tablewrap"><table><tr><th>Pair</th>${D.rounds.map((r) => `<th class="n">Round ${r.n}</th>`).join("")}</tr>`;
+  pairs.forEach((p) => {
+    const [a, b] = p.split("~");
+    h += `<tr><td>${who(a)} &nbsp;and&nbsp; ${who(b)}</td>` + D.rounds.map((r) => { const g = ((r.agreement || {}).behavior || {})[p]; return `<td class="n">${g ? `${p1(100 * g.both_ok / g.n)} <small>${fmt(g.both_ok)} of ${fmt(g.n)}</small>` : ""}</td>`; }).join("") + `</tr>`;
+  });
+  $("#agree").innerHTML = h + `</table></div>`;
+}
+
+function drawDetail() {
+  const r = D.rounds.find((x) => String(x.n) === $("#pick").value); if (!r) return;
+  const labels = Object.keys(r.builds);
+  const rubrics = [...new Set(labels.flatMap((l) => Object.keys(r.builds[l].conformance || {})))];
+  const cell = (c, l) => { if (!c || !c.n) return `<td class="n"></td>`; const v = 100 * (c.ok || 0) / c.n; return `<td class="n">${p1(v)} <small>${fmt(c.ok || 0)} of ${fmt(c.n)}</small><span class="bar" style="width:${Math.max(2, v * 0.4)}px;background:${color(l)}"></span></td>`; };
+  let h = `<tr><th>Builder</th><th>Model and harness</th><th>Given</th><th>State</th>${rubrics.map((x) => `<th class="n">${esc(x)}</th>`).join("")}<th class="n">Contradicts</th></tr>`;
+  let h2 = `<tr><th>Builder</th><th class="n">Lines added</th><th class="n">Files changed</th><th class="n">Commits</th><th class="n">Time to the report</th><th class="n">Tool calls</th><th class="n">Tokens</th><th class="n">Output tokens</th><th class="n">Cost</th></tr>`;
+  labels.forEach((l) => { const b = r.builds[l]; const contra = rubrics.reduce((n, x) => n + (((b.conformance || {})[x] || {}).contradicts || 0), 0);
+    h += `<tr><td>${who(l)}</td><td>${esc([b.model, b.effort, b.harness].filter(Boolean).join(", "))}</td><td>${esc((b.gets || "").replace("+", " and "))}</td><td><span class="state">${esc(b.state)}</span></td>${rubrics.map((x) => cell((b.conformance || {})[x], l)).join("")}<td class="n">${b.conformance ? fmt(contra) : ""}</td></tr>`;
+    h2 += `<tr><td>${who(l)}</td><td class="n">${fmt(b.lines_added)}</td><td class="n">${fmt(b.files_changed)}</td><td class="n">${fmt(b.commits)}</td><td class="n">${dur(b.minutes)}${b.minutes_lost ? ` <small>${b.minutes_lost} min of it lost to outages</small>` : ""}</td><td class="n">${fmt(b.tool_calls)}</td><td class="n">${tok(b.tokens_total)}</td><td class="n">${tok(b.tokens_output)}</td><td class="n">${b.cost ? "$" + b.cost.toFixed(2) : `<span class="dim">not logged</span>`}</td></tr>`; });
+  $("#detail").innerHTML = h; $("#sizecost").innerHTML = h2;
+
+  const areas = [...new Set(labels.flatMap((l) => Object.keys(r.builds[l].lines_by_area || {})))];
+  areas.sort((a, b) => Math.max(...labels.map((l) => (r.builds[l].lines_by_area || {})[b] || 0)) - Math.max(...labels.map((l) => (r.builds[l].lines_by_area || {})[a] || 0)));
+  const top = Math.max(1, ...labels.flatMap((l) => Object.values(r.builds[l].lines_by_area || {})));
+  h = `<tr><th>Area</th>${labels.map((l) => `<th class="n">${who(l)}</th>`).join("")}</tr>`;
+  areas.forEach((a) => { h += `<tr><td>${esc(a)}</td>${labels.map((l) => { const v = (r.builds[l].lines_by_area || {})[a]; return `<td class="n">${fmt(v)}${v ? `<span class="bar" style="width:${Math.max(2, 60 * v / top)}px;background:${color(l)}"></span>` : ""}</td>`; }).join("")}</tr>`; });
+  h += `<tr><td><b>All</b></td>${labels.map((l) => `<td class="n"><b>${fmt(r.builds[l].lines_added)}</b></td>`).join("")}</tr>`;
+  $("#areas").innerHTML = areas.length ? h : `<tr><td class="dim">No build has been collected yet.</td></tr>`;
+
+  const sev = [["critical", "var(--critical)"], ["high", "var(--serious)"], ["medium", "var(--warning)"], ["low", "var(--text-3)"]];
+  const list = (xs) => xs && xs.length ? `${xs.length}: ${esc(xs.slice(0, 4).join(", "))}${xs.length > 4 ? " ..." : ""}` : `<span class="dim">none</span>`;
+  h = `<tr><th>Builder</th><th>Defects found by reading</th><th>Paths touched that the spec excludes</th><th>Binaries over 1 MB</th><th>Dependency files</th></tr>`;
+  h2 = `<tr><th>Builder</th><th class="n">Nudges</th><th class="n">Retries after outages</th><th class="n">Questions it asked</th><th>Report headings missing</th><th>Its own checks, run by the driver</th></tr>`;
+  labels.forEach((l) => { const b = r.builds[l]; const d = b.defects;
+    const dd = d ? (sev.filter(([k]) => d[k]).map(([k, c]) => `<span class="sev"><i style="background:${c}"></i>${d[k]} ${k}</span>`).join("") || `<span class="dim">none</span>`) : `<span class="dim">not recorded</span>`;
+    const ck = Object.entries(b.checks || {}).map(([k, v]) => `${esc(k)}: ${v === 0 ? "passed" : "exit " + esc(v)}`).join(", ") || `<span class="dim">not run</span>`;
+    h += `<tr><td>${who(l)}</td><td>${dd}${d && d.from_spec ? ` <small>${d.from_spec} traced to the spec</small>` : ""}</td><td class="wrap">${list(b.excluded)}</td><td class="wrap">${list(b.binaries_over_1mb)}</td><td class="wrap">${list(b.dependency_files)}</td></tr>`;
+    h2 += `<tr><td>${who(l)}</td><td class="n">${fmt(b.nudges || 0)}</td><td class="n">${fmt(b.retries || 0)}</td><td class="n">${fmt(b.questions || 0)}</td><td class="wrap">${list(b.report_headings_missing)}</td><td class="wrap">${ck}</td></tr>`; });
+  $("#conduct").innerHTML = h; $("#driver").innerHTML = h2;
+
+  const sl = Object.keys(r.slices || {});
+  h = `<tr><th>Slice</th><th>Rubric</th>${labels.map((l) => `<th class="n">${who(l)}</th>`).join("")}</tr>`;
+  sl.forEach((s) => { h += `<tr><td>${esc(s)}</td><td class="dim">${esc(r.slices[s].rubric)}</td>${labels.map((l) => { const c = r.slices[s].builds[l]; const n = c ? Object.values(c).reduce((a, b) => a + b, 0) : 0; return `<td class="n">${n ? `${p1(100 * (c.ok || 0) / n)} <small>${c.ok || 0} of ${n}</small>` : ""}</td>`; }).join("")}</tr>`; });
+  $("#slices").innerHTML = sl.length ? h : `<tr><td class="dim">Not scored yet.</td></tr>`;
+}
+
+function init() {
+  if (!D) { document.body.innerHTML = "<main><p>No data.</p></main>"; return; }
+  $("#title").textContent = `Spec eval: ${D.feature}`;
+  document.title = `Spec eval: ${D.feature}`;
+  $("#meta").textContent = `${D.rounds.length} round${D.rounds.length === 1 ? "" : "s"}, updated ${D.generated_utc.replace("T", " ").replace("Z", " UTC")}`;
+  $("#legend").innerHTML = D.builders.map((b) => `<span><span class="chip" style="background:${color(b.label)}"></span><b>${esc(b.label)}</b> <small>${esc([b.model || b.agent, b.effort].filter(Boolean).join(", "))}</small></span>`).join("");
+  $("#pick").innerHTML = D.rounds.map((r) => `<option value="${r.n}">${r.n}</option>`).join("");
+  if (D.rounds.length) $("#pick").value = D.rounds[D.rounds.length - 1].n;
+  $("#pick").addEventListener("change", drawDetail);
+  $("#kept").addEventListener("change", drawTrends);
+  $("#theme").addEventListener("click", () => { const dark = getComputedStyle(document.documentElement).colorScheme.includes("dark"); document.documentElement.dataset.theme = dark ? "light" : "dark"; });
+  $("#foot").textContent = "Scores are a reviewer's reading of the code, not a run of it. Every number here is computed from the manifests and score files beside this page.";
+  drawRounds(); drawTrends(); drawAgree(); drawCost(); drawDetail();
+}
+init();
+</script>
+</body>
+</html>
