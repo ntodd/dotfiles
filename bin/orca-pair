@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
 #
 # orca-pair — pair this Mac and a phone with a Foreman environment's Orca
-# runtime (the ntodd/devcontainer-features orca feature).
+# runtime (the ntodd/devcontainer-features orca feature, 1.5.0 or later).
 #
 #   orca-pair capsend-1 [ssh user, default nate]
 #
-# Prints the desktop pairing URL and saves the environment in this Mac's Orca,
-# then shows a QR to scan with Orca on the phone, then leaves the runtime
-# supervised. The runtime offers one or the other per start, so it's started
-# once for each. Both are bearer secrets.
+# Saves the environment in this Mac's Orca, then draws a QR code to scan with
+# Orca on the phone. Both come from the running server, so its agents keep
+# working. The pairing code and the QR code are bearer secrets.
 #
-# Only needed once per environment: the runtime remembers paired devices in
-# ~/.config/orca, which is on the environment's HOME volume, so restarts and
-# rebuilds come back supervised and already paired. A destroyed and recreated
-# environment is a new runtime, so run this again then. On an environment
-# that's paired already, the restarts kill running agents.
+# Only needed once per environment: the runtime keeps paired devices in the
+# feature's own volume, so restarts and rebuilds don't lose them. A destroyed
+# and recreated environment is a new runtime, so run this again then.
 
 set -euo pipefail
 
 env_name=${1:?usage: orca-pair <environment> [ssh user, default nate]}
 ssh_user=${2:-nate}
 host="$ssh_user@$env_name"
-wait_secs=${ORCA_PAIR_WAIT:-600}
+
+die() { echo "orca-pair: $*" >&2; exit 1; }
+
+command -v uv >/dev/null || die "needs uv to draw the QR code (brew install uv)"
 
 # A recreated environment is a new tailnet node with a new SSH host key. The
 # name only resolves to the node Tailscale has under it, so drop the stale
@@ -35,77 +35,49 @@ on_env() {
   ssh "${ssh_opts[@]}" "$host" "$@"
 }
 
-# An ssh session doesn't get the container's TS_HOSTNAME, so orca-serve run
-# from one would advertise 127.0.0.1. The name ssh just reached is the one
-# this machine can reach it at.
-restart() {
-  on_env "ORCA_PAIRING_ADDRESS=$env_name $* orca-serve --restart"
+# pairing_url desktop|mobile: a pairing URL from the environment's runtime,
+# starting it first if it's down. The name ssh just reached is the one this
+# machine can reach it at, so that's what the URL advertises.
+pairing_url() {
+  local offer
+  offer=$(on_env "ORCA_PAIRING_ADDRESS=$env_name orca-serve --pair $1") ||
+    die "no $1 pairing offer from $env_name"
+  [[ $offer =~ \"value\":\"(orca://pair\?code=[A-Za-z0-9_=-]+)\" ]] ||
+    die "$env_name's $1 pairing offer has no pairing URL"
+  echo "${BASH_REMATCH[1]}"
 }
 
-# Waits for the runtime's log to match: grep arguments, then seconds.
-wait_for() {
-  local grep_args=$1 deadline=$((SECONDS + $2))
-  until on_env "grep -q $grep_args ~/orca-serve.log 2>/dev/null"; do
-    [ $SECONDS -lt $deadline ] || return 1
-    sleep 3
-  done
-}
+# Up to 1.4.0 the feature restarts Orca to make an offer, which kills the
+# agents running in it. Its Foreman hook warns about that before pairing, and
+# the later ones have nothing to warn about.
+on_env true || die "can't reach $host over ssh"
+hook=$(on_env "/usr/local/share/foreman/connect.d/orca describe 2>/dev/null" || true)
+if [[ $hook != *'"actions"'* || $hook == *'"confirm"'* ]]; then
+  die "$env_name's Orca feature is older than 1.5.0, or missing. Rebuild the environment, then run this again."
+fi
 
 # --- Desktop ---------------------------------------------------------------
 
-# A new environment starts in pairing mode, after downloading Orca on its
-# first start. One that's been paired starts supervised and prints no offer.
-offer="-F 'orca://pair?code='"
-echo "Waiting for $env_name's desktop pairing offer..."
-if ! wait_for "$offer" 20; then
-  # orca-serve's own test for whether a device has ever connected.
-  if on_env "grep -Eqs '\"lastSeenAt\": *[1-9]' ~/.config/orca/orca-devices.json"; then
-    echo "$env_name is paired already; restarting it for a new offer."
-    restart ORCA_PAIRING=1 >/dev/null
-  fi
-  wait_for "$offer" "$wait_secs" || {
-    echo "No desktop pairing offer after ${wait_secs}s; see ~/orca-serve.log on $env_name." >&2
-    exit 1
-  }
-fi
+# An environment that's saved already, whatever its name here, is updated in
+# place, so take the name from the answer.
+echo "Pairing this Mac with $env_name..."
+url=$(pairing_url desktop)
+saved=$(orca environment add --name "$env_name" --pairing-code "$url" --json) ||
+  die "couldn't save $env_name in this Mac's Orca: $saved"
+[[ $saved =~ \"name\":\ *\"([^\"]+)\" ]] || die "unexpected answer from orca environment add"
+name=${BASH_REMATCH[1]}
 
-url=$(on_env "grep -o 'orca://pair?code=[^ ]*' ~/orca-serve.log | tail -1")
-echo
-echo "Desktop pairing URL:"
-echo "$url"
-echo
-
-# The old entry points at a runtime that's gone.
-if orca environment show --environment "$env_name" >/dev/null 2>&1; then
-  orca environment rm --environment "$env_name" >/dev/null
-fi
-orca environment add --name "$env_name" --pairing-code "$url"
-
-# The runtime only comes back supervised once a device has connected, and
-# saving the environment doesn't connect.
-orca status --environment "$env_name" >/dev/null
+# Saving it doesn't connect, and the code only counts as used once it has.
+orca status --environment "$name" >/dev/null || die "saved $env_name as $name, but can't connect to it"
+echo "Saved in this Mac's Orca as $name."
 
 # --- Mobile ----------------------------------------------------------------
 
+url=$(pairing_url mobile)
 echo
-echo "Starting a mobile pairing offer..."
-restart ORCA_MOBILE_PAIRING=1 >/dev/null
-# The offer is a QR drawn in block characters. Fixed strings, since the
-# environment's locale may not be UTF-8.
-wait_for "-F -e ▀ -e ▄ -e █" 120 || echo "(no QR yet; showing the log as it is)"
-sleep 2
+uv run --quiet --no-project --with segno==1.6.6 python -c '
+import sys, segno
+segno.make(sys.stdin.read().strip(), error="l").terminal(border=2, compact=True)
+' <<<"$url"
 echo
-on_env 'cat ~/orca-serve.log'
-echo
-read -r -p "Scan the QR with Orca on your phone, wait for it to connect, then press Enter. "
-
-# --- Supervised ------------------------------------------------------------
-
-out=$(restart)
-echo "$out"
-if ! grep -q '(supervised)' <<<"$out"; then
-  echo "The runtime came back in pairing mode, so no device has connected." >&2
-  echo "Connect once, then: ssh $host 'ORCA_PAIRING_ADDRESS=$env_name orca-serve --restart'" >&2
-  exit 1
-fi
-echo "Paired $env_name."
+echo "Scan the QR code with Orca on your phone."
