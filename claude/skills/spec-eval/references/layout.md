@@ -12,7 +12,7 @@ docs/<feature>/
   reviews/round-<n>.md    the review of each round
   process.md              the write-up of the run
   runs/
-    dashboard.html        rewritten by the tool
+    dashboard.html        rewritten by the tool: a summary tab, then a tab per round with its screenshots and reports
     gates.json            the owner's answers at each stop
     builder-prompt.txt    the one prompt, frozen at round 1
     round-<n>/
@@ -27,6 +27,7 @@ docs/<feature>/
       defects.csv         defects found by reading, checked by the driver
       findings.md         the slice reports merged
       reports/            each builder's final report
+      screenshots/<label>/ the round's pages from each build, the names from screenshots.shots_file
       decisions.md        every question, option and answer
     design-pass/          the conventions audit and the mockup read
     stack/                the work list and the re-score of the adopted build

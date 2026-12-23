@@ -943,7 +943,9 @@ def log_codex(wt, since):
 def log_omp(wt, since):
     base = os.path.join(HOME, ".omp", "agent", "sessions")
     rel = os.path.relpath(wt, HOME)
-    cands = ["-" + rel.replace("/", "-"), re.sub(r"[^A-Za-z0-9]", "-", wt)]
+    flat = re.sub(r"[^A-Za-z0-9]", "-", wt)
+    # omp names a session folder for its cwd, wrapped in dashes outside HOME: --var-lib-...--
+    cands = ["-" + rel.replace("/", "-"), flat, f"-{flat}--"]
     files = []
     for c in cands:
         files += glob.glob(os.path.join(base, c, "*.jsonl"))
@@ -1286,6 +1288,9 @@ def cmd_brief(args):
     for kv in args.set or []:
         k, _, v = kv.partition("=")
         vals[k] = v
+    if "shots_dir" not in vals and "label" in vals:
+        vals["shots_dir"] = (os.path.join(ctx.rdir(), "screenshots", vals["label"]) if ctx.round is not None
+                             else os.path.join(ctx.scratch(), "shots", vals["label"]))
     missing = []
 
     def sub(mo):
@@ -1702,6 +1707,47 @@ def session_tokens(s):
     return total or None, s.get("output")
 
 
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+ROUND_NOTES = [("findings.md", "What the reviewers found"), ("rubric-findings.md", "What the rubric writers found unclear in the spec")]
+
+
+def shot_title(stem):
+    return re.sub(r"^\d+[-_ ]*", "", stem).replace("-", " ").replace("_", " ").strip().capitalize() or stem
+
+
+def round_screenshots(ctx, n, labels):
+    """runs/round-<n>/screenshots/<label>/<shot>.<ext>, the same file names for every build.
+    An optional screenshots/shots.json lists [{"name": stem, "title": ..., "note": ...}] in order."""
+    root = os.path.join(ctx.rdir(n), "screenshots")
+    if not os.path.isdir(root):
+        return None
+    runs = ctx.abs("runs")
+    builds, stems = {}, set()
+    for lab in labels:
+        d = os.path.join(root, lab)
+        if not os.path.isdir(d):
+            continue
+        files = {}
+        for fn in sorted(os.listdir(d)):
+            stem, ext = os.path.splitext(fn)
+            if ext.lower() in IMAGE_EXTS:
+                files[stem] = os.path.relpath(os.path.join(d, fn), runs).replace(os.sep, "/")
+        if files:
+            builds[lab] = files
+            stems |= set(files)
+    order = []
+    sp = os.path.join(root, "shots.json")
+    if not os.path.exists(sp) and (ctx.cfg.get("screenshots") or {}).get("shots_file"):
+        sp = ctx.abs(ctx.cfg["screenshots"]["shots_file"])
+    if os.path.exists(sp):
+        with open(sp) as f:
+            for s in json.load(f):
+                order.append({"name": s["name"], "title": s.get("title") or shot_title(s["name"]), "note": s.get("note", "")})
+    named = {s["name"] for s in order}
+    order += [{"name": s, "title": shot_title(s), "note": ""} for s in sorted(stems - named)]
+    return {"shots": order, "builds": builds} if builds or order else None
+
+
 def dashboard_data(ctx):
     builders, rounds, warns = [], [], []
     prev = None
@@ -1765,6 +1811,18 @@ def dashboard_data(ctx):
                 "checks": {k: v.get("exit") for k, v in (b.get("checks") or {}).items()}, "defects": d,
             }
         cal = (m.get("scoring") or {}).get("calibration")
+        reports = {}
+        for b in m["builds"]:
+            rp = os.path.join(ctx.root, b["report_file"]) if b.get("report_file") else None
+            if rp and os.path.exists(rp):
+                with open(rp) as f:
+                    reports[b["label"]] = f.read()
+        notes = []
+        for name, title in ROUND_NOTES:
+            p = os.path.join(ctx.rdir(n), name)
+            if os.path.exists(p):
+                with open(p) as f:
+                    notes.append({"title": title, "text": f.read()})
         rounds.append({
             "n": n, "started_utc": m.get("started_utc") or min([b["started_utc"] for b in m["builds"] if b.get("started_utc")], default=None), "varies": varies,
             "spec_sha256": m.get("spec_sha256"), "design_sha256": m.get("design_sha256"),
@@ -1772,6 +1830,8 @@ def dashboard_data(ctx):
             "calibration": {"rows": cal["rows"], "same_mark": cal["same_mark"]} if cal else None,
             "agreement": totals.get("agreement"),
             "slices": {s: {"rubric": v["rubric"], "builds": (totals.get("slices") or {}).get(s, {})} for s, v in slices.items()} if totals else {},
+            "screenshots": round_screenshots(ctx, n, [b["label"] for b in m["builds"]]),
+            "reports": reports, "notes": notes,
         })
         prev = m
     return {"feature": ctx.feature, "generated_utc": now(), "builders": builders, "rounds": rounds}, warns
