@@ -6,7 +6,7 @@ image files and a short note. Do not review the code.
 
 Checkout: `{path}` (label `{label}`). Do NOT change tracked files, commit, stash,
 switch branches or run a formatter. Scripts go under `{scratch}/work-{label}/`,
-screenshots under `{scratch}/shots/{label}/`.
+screenshots under `{shots_dir}/`.
 
 How to get pages with seeded state in this project: {recipe}
 

@@ -177,6 +177,23 @@ throw away anything the builder left uncommitted.
 Open each finding yourself before you believe it: a touched excluded path may be one
 the spec allows by name.
 
+## 7. Screenshots for the round
+
+Once every build's checks have run, capture the same pages from every build, one build
+at a time, each on its own dev server and port:
+
+```sh
+$SE brief capture --round N --set label=<label> --set path=<worktree> \
+    --set shots="<the names and routes in screenshots.shots_file>" --out <scratch>/capture-<label>.md
+```
+
+The images land in `runs/round-N/screenshots/<label>/`, with the file names from
+`screenshots.shots_file`, and the round's tab on the dashboard lays them side by side.
+`screenshots.recipe` says how to get pages with invented data; write it the first time
+you work it out. Check `git -C <worktree> status --short` before and after each capture,
+and open every image yourself before the review: a shot with real data in it is deleted
+and retaken.
+
 When every builder has reported, or been stopped at the ceiling, go to
 `references/score.md`. A build that finishes late is scored by the same reviewers
 afterwards, so do not wait for it past the ceiling.

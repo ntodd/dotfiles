@@ -121,5 +121,5 @@ ship:
 
 Stop altogether when a round with the design doc brings the remaining disagreements to
 a count the owner is content to leave to a reviewer. A further revision that would buy
-a point or two is inside the reviewers' disagreement with each other (the calibration
-number), so it buys nothing you can measure.
+a point or two is within the calibration's net shift, the distance a total moves when
+another reviewer reads it, so a round can't measure it.
