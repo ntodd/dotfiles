@@ -9,7 +9,14 @@ reports. Compute, do not estimate: every number comes from `$SE aggregate`,
 
 Open with a table of the builds (builder, what it was given, lines added, its own
 checks) and short answers: did conformance improve, did the builds agree more, what
-did not change, why one build is larger, which is the better base.
+did not change, why one build is larger, and where each build leads and trails, from
+`totals.json`, the slice-by-slice leads `$SE aggregate` prints, and `defects.csv`.
+
+Don't name a base in a round review. The builds measure the spec, and the next round
+builds from a revision. A base is picked in the pick phase, with the screenshots and
+`$SE delta`, at the `base-pick` gate. A claim that goes against the numbers, such as
+one reviewer's read of how a build is laid out, names its source and says why it
+outweighs them.
 
 Then sort every finding about the documents into exactly one of these, each with an id:
 
@@ -27,7 +34,8 @@ Then sort every finding about the documents into exactly one of these, each with
 Then: defects by build with severity and location; size and scope (what each build's
 extra lines are, and every path it touched that the spec excludes); what each
 builder's report got right and missed; how many of last round's open points are
-closed, narrowed or open; the calibration number; and what was not run.
+closed, narrowed or open; the calibration's agreement and net shift; and what was not
+run.
 
 End with what the next version of the spec needs, in the order you would walk it, and
 the result of the stop test with your recommendation: another round, the design pass,

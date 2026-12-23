@@ -127,6 +127,10 @@ dialog#zoom p { margin: 0; padding: 8px 12px; font-size: 13px; display: flex; ga
 
 <h2>Scores</h2>
 <div class="tablewrap"><table id="detail"></table></div>
+<p class="lede" id="r-cal"></p>
+<h3 style="margin-top:18px">Slice by slice</h3>
+<p class="lede">For each pair, how many slices each build scores higher on. A gap between two builds counts when it points the same way in every slice.</p>
+<div class="tablewrap"><table id="leads"></table></div>
 <h3 style="margin-top:18px">Size and cost</h3>
 <div class="tablewrap"><table id="sizecost"></table></div>
 <h3 style="margin-top:18px">Lines added, by area</h3>
@@ -216,11 +220,13 @@ function drawCost() {
   lineChart(host, "Tokens", "Whole session, as the harness logs it. Not comparable across harnesses", (b) => b.tokens_total ? b.tokens_total / 1e6 : null, (v) => v >= 1000 ? (Math.round(v / 100) / 10) + "B" : (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10) + "M");
 }
 
+function netShift(c) { const v = 100 * ((c.looser || 0) - (c.stricter || 0)) / c.rows; return `${v >= 0 ? "+" : ""}${v.toFixed(1)} points (looser ${fmt(c.looser || 0)}, stricter ${fmt(c.stricter || 0)})`; }
+
 function drawRounds() {
-  let h = `<tr><th>Round</th><th>Started</th><th>What changed</th><th>Spec</th><th>Design doc</th><th>Builders</th><th class="n">Rubric rows</th><th>Second reviewer agreed on</th></tr>`;
+  let h = `<tr><th>Round</th><th>Started</th><th>What changed</th><th>Spec</th><th>Design doc</th><th>Builders</th><th class="n">Rubric rows</th><th>Second reviewer</th></tr>`;
   D.rounds.forEach((r) => {
     const rows = Object.entries(r.rubric_rows || {}).map(([k, v]) => `${fmt(v)} ${esc(k)}`).join(", ");
-    const cal = r.calibration ? `${p1(100 * r.calibration.same_mark / r.calibration.rows)} of ${fmt(r.calibration.rows)} marks` : `<span class="dim">not calibrated</span>`;
+    const cal = r.calibration ? `same mark on ${p1(100 * r.calibration.same_mark / r.calibration.rows)} of ${fmt(r.calibration.rows)}<br><small>net shift ${netShift(r.calibration)}</small>` : `<span class="dim">not calibrated</span>`;
     h += `<tr><td class="n"><a href="#round-${r.n}">${r.n}</a></td><td>${esc((r.started_utc || "").slice(0, 10))}</td><td class="wrap">${esc(r.varies || "")}</td><td><code>${esc((r.spec_sha256 || "").slice(0, 8))}</code></td><td>${r.design_sha256 ? `<code>${esc(r.design_sha256.slice(0, 8))}</code>` : `<span class="dim">none</span>`}</td><td class="wrap">${Object.keys(r.builds).map(who).join(" &nbsp; ")}</td><td class="n">${rows || `<span class="dim">not frozen</span>`}</td><td>${cal}</td></tr>`;
   });
   $("#rounds").innerHTML = h || `<tr><td class="dim">No rounds yet.</td></tr>`;
@@ -249,6 +255,14 @@ function drawDetail() {
     h += `<tr><td>${who(l)}</td><td>${esc([b.model, b.effort, b.harness].filter(Boolean).join(", "))}</td><td>${esc((b.gets || "").replace("+", " and "))}</td><td><span class="state">${esc(b.state)}</span></td>${rubrics.map((x) => cell((b.conformance || {})[x], l)).join("")}<td class="n">${b.conformance ? fmt(contra) : ""}</td></tr>`;
     h2 += `<tr><td>${who(l)}</td><td class="n">${fmt(b.lines_added)}</td><td class="n">${fmt(b.files_changed)}</td><td class="n">${fmt(b.commits)}</td><td class="n">${dur(b.minutes)}${b.minutes_lost ? ` <small>${b.minutes_lost} min of it lost to outages</small>` : ""}</td><td class="n">${fmt(b.tool_calls)}</td><td class="n">${tok(b.tokens_total)}</td><td class="n">${tok(b.tokens_output)}</td><td class="n">${b.cost ? "$" + b.cost.toFixed(2) : `<span class="dim">not logged</span>`}</td></tr>`; });
   $("#detail").innerHTML = h; $("#sizecost").innerHTML = h2;
+
+  const leads = Object.entries(r.leads || {}).flatMap(([rub, pp]) => Object.entries(pp).map(([p, g]) => [rub, p, g]));
+  h = `<tr><th>Rubric</th><th>Pair</th><th class="n">First ahead</th><th class="n">Tied</th><th class="n">Second ahead</th><th>Reading</th></tr>`;
+  leads.forEach(([rub, p, g]) => { const [a, b] = p.split("~");
+    const reading = g.a && g.b ? "mixed: the slices split both ways" : (!g.a && !g.b ? "level" : `${esc(g.a ? a : b)} at or ahead in every slice`);
+    h += `<tr><td>${esc(rub)}</td><td>${who(a)} &nbsp;and&nbsp; ${who(b)}</td><td class="n">${fmt(g.a)}</td><td class="n">${fmt(g.tied)}</td><td class="n">${fmt(g.b)}</td><td>${reading}${g.n === 1 ? ` <small>one slice</small>` : ""}</td></tr>`; });
+  $("#leads").innerHTML = leads.length ? h : `<tr><td class="dim">Not aggregated yet.</td></tr>`;
+  $("#r-cal").innerHTML = r.calibration ? `A second reviewer on another model re-marked ${fmt(r.calibration.rows)} marks: same mark on ${p1(100 * r.calibration.same_mark / r.calibration.rows)}, net shift ${netShift(r.calibration)}. The net shift is how far a total moves under another reader, so it bounds changes between rounds. Between builds in this round, one reviewer marked each slice for every build: read the slice-by-slice leads below.` : `Not calibrated.`;
 
   const areas = [...new Set(labels.flatMap((l) => Object.keys(r.builds[l].lines_by_area || {})))];
   areas.sort((a, b) => Math.max(...labels.map((l) => (r.builds[l].lines_by_area || {})[b] || 0)) - Math.max(...labels.map((l) => (r.builds[l].lines_by_area || {})[a] || 0)));

@@ -66,10 +66,28 @@ $SE brief scorer --round N --out <scratch>/scorer-second.md \
 $SE calibrate --round N
 ```
 
-Report the agreement with every score. It is the size below which a difference between
-two builds or two rounds means nothing. Read `calibration/differences.csv`: a slice
-where the two reviewers disagree a lot usually has rows that cannot be marked as
-written, which is a finding about the rubric.
+`$SE calibrate` prints two numbers, per slice and overall:
+
+- **Same mark**, the share of marks the two reviewers agree on, says how markable the
+  rubric is. Read `calibration/differences.csv`: a slice where the two reviewers
+  disagree a lot usually has rows that cannot be marked as written, which is a finding
+  about the rubric.
+- **Net shift**, the rows the second reviewer marked `ok` and the first didn't, minus
+  the reverse, in points of conformance. It is how far a total moves when someone else
+  reads the same code.
+
+Neither is a margin on the gap between two builds in one round. One reviewer marks a
+slice for every build, so its strictness falls on all of them equally, and a 10%
+disagreement per mark says nothing about a 3-point gap in the totals. Compare this way:
+
+- **Between builds in one round:** `$SE aggregate` prints, for each pair, how many
+  slices each scores higher on and how many are tied. A gap counts when it points the
+  same way in every slice. When the slices split both ways, call the builds level on
+  that rubric and name the slices each one leads.
+- **Between rounds, or a builder against itself:** the reviewers changed, so a change
+  no larger than the net shift is what a different reader would have moved it by.
+
+Report both numbers with every score.
 
 ## 4. Merge the reports
 

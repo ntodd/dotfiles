@@ -1414,7 +1414,7 @@ def cmd_aggregate(args):
     rubrics = collections.OrderedDict()
     for s, v in slices.items():
         rubrics.setdefault(v["rubric"], []).append(s)
-    totals = {"complete": not problems, "builds": builds, "rubrics": {}, "slices": {}, "agreement": {}}
+    totals = {"complete": not problems, "builds": builds, "rubrics": {}, "slices": {}, "agreement": {}, "leads": {}}
     for rub, ss in rubrics.items():
         print(f"\n== {rub}")
         tot = {b: collections.Counter() for b in builds}
@@ -1465,6 +1465,28 @@ def cmd_aggregate(args):
                 both = sum(marks[k][a]["mark"] == "ok" and marks[k][b]["mark"] == "ok" for k in keys)
                 totals["agreement"][rub][f"{a}~{b}"] = {"n": len(keys), "same_mark": same, "both_ok": both}
                 print(f"   {a}~{b}: both ok {both}/{len(keys)} {pct(both, len(keys))}; same mark {same}/{len(keys)} {pct(same, len(keys))}")
+        totals["leads"][rub] = {}
+        for i, a in enumerate(builds):
+            for b in builds[i + 1:]:
+                ahead_a = ahead_b = tied = 0
+                for s in ss:
+                    ca, cb = totals["slices"][s].get(a) or {}, totals["slices"][s].get(b) or {}
+                    na, nb = sum(ca.values()), sum(cb.values())
+                    if not (na and nb):
+                        continue
+                    x, y = ca.get("ok", 0) * nb, cb.get("ok", 0) * na
+                    if x > y:
+                        ahead_a += 1
+                    elif y > x:
+                        ahead_b += 1
+                    else:
+                        tied += 1
+                n_s = ahead_a + ahead_b + tied
+                if not n_s:
+                    continue
+                totals["leads"][rub][f"{a}~{b}"] = {"a": ahead_a, "b": ahead_b, "tied": tied, "n": n_s}
+                way = "mixed" if ahead_a and ahead_b else ("level" if not (ahead_a or ahead_b) else f"{a if ahead_a else b} at or ahead in every slice")
+                print(f"   {a}~{b} slice by slice: {a} ahead in {ahead_a}, {b} ahead in {ahead_b}, tied {tied}, of {n_s} ({way})")
     out_rows = []
     for s, v in slices.items():
         header, rs = rows[s]
@@ -1477,6 +1499,7 @@ def cmd_aggregate(args):
         f.write("\n")
     m.setdefault("scoring", {})["totals"] = totals["rubrics"]
     m["scoring"]["agreement"] = totals["agreement"]
+    m["scoring"]["leads"] = totals["leads"]
     m["scoring"]["aggregated_utc"] = now()
     ctx.save(m)
     refresh(ctx)
@@ -1501,7 +1524,7 @@ def cmd_calibrate(args):
             if not a:
                 continue
             key = f"{s}.{b}"
-            per.setdefault(key, [0, 0])
+            per.setdefault(key, [0, 0, 0, 0])
             per[key][0] += 1
             n += 1
             if a["mark"] == r["mark"]:
@@ -1511,15 +1534,23 @@ def cmd_calibrate(args):
                 diffs.append((key, i, a["mark"], r["mark"]))
                 if a["mark"] == "ok":
                     stricter += 1
+                    per[key][2] += 1
                 elif r["mark"] == "ok":
                     looser += 1
+                    per[key][3] += 1
     if not n:
         die("no calibration files match a score file")
-    for k, (kn, ks) in per.items():
-        print(f"{k}: same mark {ks}/{kn} {pct(ks, kn)}")
-    print(f"ALL: same mark {same}/{n} {pct(same, n)}; second reviewer stricter on {stricter}, looser on {looser}, other {n - same - stricter - looser}")
+    def shift(lo, st, rows_):
+        return 100 * (lo - st) / rows_
+    for k, (kn, ks, kst, klo) in per.items():
+        print(f"{k}: same mark {ks}/{kn} {pct(ks, kn)}; net shift {shift(klo, kst, kn):+.1f} points (looser {klo}, stricter {kst})")
+    print(f"ALL: same mark {same}/{n} {pct(same, n)}; second reviewer stricter on {stricter}, looser on {looser}, other {n - same - stricter - looser}; net shift {shift(looser, stricter, n):+.1f} points")
+    print("Same mark says how markable the rubric is. The net shift is how far a total moves when another reviewer reads it: use it for changes between rounds.")
+    print("Neither is a margin between builds in one round, since one reviewer marks a slice for every build. For that, read the slice-by-slice leads from aggregate.")
     write_csv(os.path.join(ctx.rdir(), "calibration", "differences.csv"), ["slice.build", "id", "first", "second"], diffs)
-    m.setdefault("scoring", {})["calibration"] = {"rows": n, "same_mark": same, "second_stricter": stricter, "second_looser": looser, "slices": {k: {"rows": v[0], "same": v[1]} for k, v in per.items()}}
+    m.setdefault("scoring", {})["calibration"] = {"rows": n, "same_mark": same, "second_stricter": stricter, "second_looser": looser,
+                                                 "net_shift_points": round(shift(looser, stricter, n), 2),
+                                                 "slices": {k: {"rows": v[0], "same": v[1], "stricter": v[2], "looser": v[3]} for k, v in per.items()}}
     ctx.save(m)
     refresh(ctx)
     if problems:
@@ -1623,7 +1654,12 @@ def cmd_trend(args):
                 k = d.get("kept")
                 extra = f"  kept rows {k['ok']}/{k['n']} {pct(k['ok'], k['n'])}" if k and k["n"] else ""
                 print(f"round {n}  {rub:10} {b:12} {d.get('ok', 0)}/{d['n']} {pct(d.get('ok', 0), d['n'])}  contradicts {d.get('contradicts', 0)}{extra}")
+        cal = (ctx.manifest(n).get("scoring") or {}).get("calibration")
+        if cal:
+            st, lo, rows_ = cal.get("second_stricter", 0), cal.get("second_looser", 0), cal["rows"]
+            print(f"round {n}  calibration: net shift {100 * (lo - st) / rows_:+.1f} points over {rows_} marks (looser {lo}, stricter {st})")
     print("Compare the same builder across rounds, on kept rows. A new row an older spec never stated measures the spec.")
+    print("A change no larger than the rounds' net shift is what a different reviewer would have moved it by.")
 
 
 def cmd_stop_test(args):
@@ -1827,8 +1863,8 @@ def dashboard_data(ctx):
             "n": n, "started_utc": m.get("started_utc") or min([b["started_utc"] for b in m["builds"] if b.get("started_utc")], default=None), "varies": varies,
             "spec_sha256": m.get("spec_sha256"), "design_sha256": m.get("design_sha256"),
             "rubric_rows": (m.get("rubric") or {}).get("rows"), "builds": builds,
-            "calibration": {"rows": cal["rows"], "same_mark": cal["same_mark"]} if cal else None,
-            "agreement": totals.get("agreement"),
+            "calibration": {"rows": cal["rows"], "same_mark": cal["same_mark"], "stricter": cal.get("second_stricter", 0), "looser": cal.get("second_looser", 0)} if cal else None,
+            "agreement": totals.get("agreement"), "leads": totals.get("leads"),
             "slices": {s: {"rubric": v["rubric"], "builds": (totals.get("slices") or {}).get(s, {})} for s, v in slices.items()} if totals else {},
             "screenshots": round_screenshots(ctx, n, [b["label"] for b in m["builds"]]),
             "reports": reports, "notes": notes,
