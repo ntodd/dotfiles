@@ -1,8 +1,9 @@
 ---
 description: LiveViews authenticate at lifecycle boundaries but delegate resource authorization to scope-aware context functions.
-globs: ["lib/**/*.ex"]
+globs: ["lib/**/*_web/**/*.ex", "*_live.ex", "**/live/**/*.ex"]
 condition: '\b(?:current_user|current_scope)\b[^\n]*(?:==|!=)|\.(?:user_id|owner_id|author_id|account_id|org(?:anization)?_id|tenant_id)\s*(?:==|!=)|\bif\s+[^\n]*\b(?:admin\?|role\s*(?:==|in\b))'
-scope: [tool:edit(lib/**/*.ex), tool:write(lib/**/*.ex)]
+scope: [tool:edit(lib/**/*_web/**/*.ex), tool:write(lib/**/*_web/**/*.ex), tool:edit(*_live.ex), tool:write(*_live.ex), tool:edit(**/live/**/*.ex), tool:write(**/live/**/*.ex)]
+interruptMode: never
 ---
 
 Use `live_session` and `on_mount` to establish and authenticate `current_scope`. Treat mount params, URL params, and every event payload as untrusted.

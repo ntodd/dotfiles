@@ -11,3 +11,4 @@ composer:
 hideThinkingBlock: true
 ttsr:
   repeatMode: after-gap
+  interruptMode: never
